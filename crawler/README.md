@@ -29,7 +29,7 @@ node crawler/publish.js --accept-shrink=kuaishou   # 确认大幅下架后放行
 工作文件在被 Git 忽略的 `out/`：`<key>_raw.json`（当前候选）、`<key>_snapshot.json`（可发布快照，含采集时刻与证据）、`<key>_status.json`（最近尝试、状态 ready／failed／unverified、问题记录）、`crawl-issues.jsonl`。
 
 - 采集成功 = 适配器取到至少一个岗位且 `total` 与岗位数一致。失败、列表中途出错、零岗位都不改已发布数据。
-- 采集成功即**整源替换**，没取到的岗位下架，不保存历史；新结果少于已发布一半时拒绝，确属下架用 `--accept-shrink=<key>`。新结果某个 JD 字段为空时不抹掉旧的非空 JD。
+- 采集成功即**整源替换**，没取到的岗位下架，不保存历史；新结果少于已发布一半时先拒绝并记入来源说明；隔 6 小时以上的下一次采集仍少于一半就自动放行（官网真的下架了），也可用 `--accept-shrink=<key>` 立即放行。新结果某个 JD 字段为空时不抹掉旧的非空 JD。
 - 失败的来源保留上次数据和真实采集时间；整体命令仍返回非零。文件用临时文件＋rename 写入；同一来源不要同时跑多个更新。
 - `out/` 只是本机快照，不是 Actions runner 的持久存储。
 

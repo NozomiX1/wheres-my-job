@@ -389,6 +389,7 @@ function nextHistory(previous, day, old, jobs) {
 // 官网拒绝的来源在 message 前加这个标记，下午补采据此跳过（见 check-fresh.js）。
 const REFUSED_MARK = '官网拒绝；';
 
+const SHRINK_REFUSED = /^New result has \d+ jobs, fewer than half of the \d+ published/, SHRINK_CONFIRM_MS = 6 * 3600000;
 function publish({ outDir = OUT_DIR, dataFile = DATA_FILE, sites = loadSites(), reproject = false, keys = reproject ? [] : sites.map(s => s.key), failedKeys = [], refusedKeys = [], acceptShrink = [], retiredKeys = loadRetired() } = {}) {
   const baseline = readPublished(dataFile);
   if (typeof reproject !== 'boolean' || reproject && !keys.length) throw new Error('Reprojection requires explicit source keys');
@@ -400,6 +401,7 @@ function publish({ outDir = OUT_DIR, dataFile = DATA_FILE, sites = loadSites(), 
   for (const source of retired) sources.delete(source.key);
   const replacements = new Map(), unitMemberships = { ...baseline.unitMemberships };
   const errors = [];
+  let shrinkRecorded = false;
   for (const site of sites) {
     if (!selected.has(site.key)) continue;
     const previous = sources.get(site.key);
@@ -438,17 +440,20 @@ function publish({ outDir = OUT_DIR, dataFile = DATA_FILE, sites = loadSites(), 
         const kept = [...old.values()].filter(o => o.id.startsWith(job.id + '-'));
         return kept.length ? kept : [job];
       });
-      // 防护：新结果少于旧数据一半，多半是被截断，拒绝替换（确属下架需显式 acceptShrink）。
-      if (old.size && jobs.length < old.size / 2 && !acceptShrink.includes(site.key)) throw new Error('New result has ' + jobs.length + ' jobs, fewer than half of the ' + old.size + ' published; keeping published data');
+      // 防护：新结果少于旧数据一半，多半是被截断，先拒绝并记在来源说明里；隔 6 小时以上的下一次采集仍然如此，说明是官网真的下架，自动放行（也可显式 acceptShrink）。
+      const shrunk = old.size > 0 && jobs.length < old.size / 2;
+      const persistent = SHRINK_REFUSED.test(previous?.message || '') && Date.parse(snapshot.completedAt) - Date.parse(previous.lastAttempt) >= SHRINK_CONFIRM_MS;
+      if (shrunk && !persistent && !acceptShrink.includes(site.key)) throw Object.assign(new Error('New result has ' + jobs.length + ' jobs, fewer than half of the ' + old.size + ' published; keeping published data'), { shrink: true });
       if (previous?.company && previous.company !== site.company) throw new Error('Source company changed; explicit migration required');
       const history = tracked ? nextHistory(previous?.history, seenDay, old, jobs) : previous?.history;
       if (previous?.lastSuccess && (Date.parse(previous.lastSuccess) > Date.parse(snapshot.completedAt) || Date.parse(previous.lastSuccess) === Date.parse(snapshot.completedAt) && !reproject)) continue;
       const memberships = portals.qualified(site)?.mod.unitMemberships;
       if (memberships) Object.assign(unitMemberships, memberships(snapshot.jobs, site));
       replacements.set(site.key, jobs);
-      sources.set(site.key, { key: site.key, company: site.company, status: 'ready', lastSuccess: snapshot.completedAt, lastAttempt: status.lastAttempt, message: (status.message || '已更新（仅此来源范围）') + (moka.portalNotice(site) ? '；' + moka.portalNotice(site) : '') + portals.notices(site).filter(n => !status.message.includes(n)).map(n => '；' + n).join(''), coverage: snapshot.coverage, ...(history ? { history } : {}) });
+      sources.set(site.key, { key: site.key, company: site.company, status: 'ready', lastSuccess: snapshot.completedAt, lastAttempt: status.lastAttempt, message: (status.message || '已更新（仅此来源范围）') + (shrunk ? '；官网岗位数从 ' + old.size + ' 降到 ' + jobs.length + '，连续两次采集一致，按下架处理' : '') + (moka.portalNotice(site) ? '；' + moka.portalNotice(site) : '') + portals.notices(site).filter(n => !status.message.includes(n)).map(n => '；' + n).join(''), coverage: snapshot.coverage, ...(history ? { history } : {}) });
     } catch (error) {
       errors.push(site.key + ': ' + error.message);
+      if (error.shrink) shrinkRecorded = true; // 拒绝要写进来源说明，下一次才认得出“连续两次”
       const validStatus = status && status.key === site.key && ['failed', 'unverified'].includes(status.status);
       sources.set(site.key, {
         key: site.key, company: previous?.company || site.company,
@@ -460,7 +465,7 @@ function publish({ outDir = OUT_DIR, dataFile = DATA_FILE, sites = loadSites(), 
       });
     }
   }
-  if (!replacements.size && !retired.length) return { code: 1, written: false, updated: [], errors };
+  if (!replacements.size && !retired.length && !shrinkRecorded) return { code: 1, written: false, updated: [], errors };
   const jobs = baseline.jobs.filter(job => !replacements.has(job.sourceKey) && !retiredKeys.includes(job.sourceKey)).map(job => Object.fromEntries(JOB_FIELDS.filter(field => Object.hasOwn(job, field)).map(field => [field, job[field]])));
   for (const replacement of replacements.values()) jobs.push(...replacement);
   const retiredCompanies = new Set(retired.map(source => source.company));

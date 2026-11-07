@@ -79,8 +79,8 @@ const raw = jobs => ({ complete: false, total: jobs.length, jobs, issues: [], ve
 function chain(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ande-meituan-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dataFile = path.join(dir, 'data', 'catalog.js'); let sec = 0;
-  const apply = (envelope, acceptShrink) => {
-    const times = ['2026-01-01T00:00:' + String(sec++).padStart(2, '0') + '.000Z', '2026-01-01T00:00:' + String(sec++).padStart(2, '0') + '.000Z'];
+  const apply = (envelope, acceptShrink, at) => {
+    const times = at ? [at, at] : ['2026-01-01T00:00:' + String(sec++).padStart(2, '0') + '.000Z', '2026-01-01T00:00:' + String(sec++).padStart(2, '0') + '.000Z'];
     const c = runCrawl(S, { outDir: dir, now: () => times.shift(), runner: (_, args) => { fs.writeFileSync(args.at(-1), JSON.stringify(envelope)); return { status: 0 }; } });
     a.equal(c.code, 0); a.equal(c.status, 'ready');
     return publish({ outDir: dir, dataFile, sites: [S], keys: [S.key], ...(acceptShrink ? { acceptShrink } : {}) });
@@ -110,6 +110,15 @@ test('the shrink guard refuses a result with fewer than half of the published jo
   const accepted = f.apply(raw([row(1), row(2)]), [S.key]);
   a.equal(accepted.code, 0); a.equal(readPublished(f.dataFile).jobs.length, 2);
   a.equal(f.apply(raw([row(1), row(2), row(3)])).data.jobs.length, 3);
+});
+
+test('a shrink refused once is accepted automatically when the next crawl, 6+ hours later, shrinks again', t => {
+  const f = chain(t);
+  f.apply(raw(Array.from({ length: 6 }, (_, i) => row(i + 1))), null, '2026-02-01T00:00:00.000Z');
+  a.match(f.apply(raw([row(1)]), null, '2026-02-01T01:00:00.000Z').errors.join(';'), /fewer than half/);
+  a.match(f.apply(raw([row(1)]), null, '2026-02-01T05:00:00.000Z').errors.join(';'), /fewer than half/); // 间隔不足 6 小时
+  const accepted = f.apply(raw([row(1)]), null, '2026-02-01T12:00:00.000Z');
+  a.equal(accepted.code, 0); a.equal(readPublished(f.dataFile).jobs.length, 1); a.match(accepted.data.sources[0].message, /从 6 降到 1/);
 });
 
 test('incremental: known ids skip the detail request, new ids still get details', async () => {
