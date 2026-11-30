@@ -62,3 +62,23 @@ test('incremental: known ids skip the detail request, new ids still get details'
   const [reused, fresh] = normalizeJobs(raw.jobs, campus);
   a.equal(reused.jdComplete, false, 'reused job must not claim a complete JD, so publish keeps the published full text'); a.equal(fresh.jdComplete, true);
 });
+
+test('incremental publish cycle: knownIds skips details while keeping full JD and removes gone jobs', async t => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { runCrawl } = require('../crawler/crawl'), { publish, readPublished, knownIds } = require('../crawler/publish');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ande-mihoyo-inc-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'catalog.js');
+  const cycle = async (rows, details, at, known) => {
+    const f = fakeFetch(rows, { details }), raw = await m.fetchAll(campus, { ...opts(f), known });
+    a.equal(runCrawl(campus, { outDir: dir, dataFile: file, now: () => at, runner: (_, args) => { fs.writeFileSync(args.at(-1), JSON.stringify(raw)); return { status: 0 }; } }).code, 0);
+    a.equal(publish({ outDir: dir, dataFile: file, sites: [campus], keys: [campus.key] }).code, 0);
+    return f.calls;
+  };
+  await cycle([list(1)], { 1: detailOf(1) }, '2026-01-01T00:00:00.000Z', new Set());
+  a.deepEqual(knownIds('mihoyo', file), ['1']);
+  const calls2 = await cycle([list(1), list(2)], { 2: detailOf(2) }, '2026-01-02T00:00:00.000Z', new Set(knownIds('mihoyo', file)));
+  a.deepEqual(calls2.filter(c => c.startsWith('info')), ['info:2']);
+  a.deepEqual(readPublished(file).jobs.map(j => [j.id, j.jdComplete, j.duty]).sort(), [['mihoyo:1', true, '职责1'], ['mihoyo:2', true, '职责2']]);
+  await cycle([list(2)], {}, '2026-01-03T00:00:00.000Z', new Set(knownIds('mihoyo', file)));
+  a.deepEqual(readPublished(file).jobs.map(j => j.id), ['mihoyo:2']);
+});

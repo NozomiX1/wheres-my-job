@@ -21,7 +21,7 @@ function fake(posts, { count = posts.length, failAt } = {}) {
 const opts = f => ({ request: f.request, limit: 2, maxPages: 20, sleepImpl: async () => {} });
 
 test('all registered feishu sources qualify; aliases, wrong adapters and unknown feishu sites do not run', () => {
-  for (const key of ['bytedance', 'bytedance_social', 'minimax', 'minimax_social', 'sensetime', 'sensetime_social', 'lilith', 'lilith_social', 'papegames', 'papegames_social']) {
+  for (const key of ['bytedance', 'bytedance_social', 'minimax', 'minimax_social', 'sensetime', 'sensetime_social', 'lilith', 'lilith_social', 'papegames', 'papegames_social', 'xiaomi', 'xiaomi_social', 'xiaomi_intern']) {
     const site = sites.get(key); a.equal(feishu.verifiedSource(site), true, key);
     a.equal(path.basename(adapterCommand(site, '/tmp/raw.json').script), 'feishu.js');
   }
@@ -92,4 +92,32 @@ test('拒绝页判断：短正文含拒绝用语或跳到别的站点才算拒�
   a.equal(feishu.blockedReason({ url: o + '/x', text: jd }, o), '');
   a.match(feishu.blockedReason({ url: o + '/x', text: '访问异常，请稍后再试' }, o), /访问异常/);
   a.match(feishu.blockedReason({ url: 'https://login.example.com/', text: '正常' }, o), /跳转到/);
+});
+
+test('xiaomi feishu portals: unions sub-portals with deduplication and preserves topic JD', async () => {
+  const xm = sites.get('xiaomi'), xmIntern = sites.get('xiaomi_intern');
+  const TOPIC = '7595885661741271302';
+  const byPath = {
+    campus: [post('1', { recruit_type: { name: '正式', parent: { name: '校招' } }, job_subject: { name: { zh_cn: '2027届校园招聘计划' } } })],
+    toptalent: [post('1'), post('2', { recruit_type: { name: '正式', parent: { name: '校招' } }, job_post_info: { job_post_object_value_map: { [TOPIC]: '具身智能课题' } } })],
+    newretailing: [post('3', { recruit_type: { name: '正式', parent: { name: '校招' } } })],
+    futurestar: [post('4', { recruit_type: { name: '正式', parent: { name: '校招' } } })]
+  };
+  const result = await feishu.fetchPortals(xm, { collect: scope => feishu.fetchAll(scope, opts(fake(byPath[scope.websitePath]))) });
+  const records = normalizeJobs(result.jobs, xm);
+  a.deepEqual(records.map(r => [r.id, r.url]), [
+    ['xiaomi:1', 'https://xiaomi.jobs.f.mioffice.cn/campus/position/1/detail'],
+    ['xiaomi:2', 'https://xiaomi.jobs.f.mioffice.cn/toptalent/position/2/detail'],
+    ['xiaomi:3', 'https://xiaomi.jobs.f.mioffice.cn/newretailing/position/3/detail'],
+    ['xiaomi:4', 'https://xiaomi.jobs.f.mioffice.cn/futurestar/position/4/detail']
+  ]);
+  a.equal(records[0].batch, '2027届校园招聘计划');
+  a.match(records[1].description, /职位信息\n课题名称及内容：\n具身智能课题$/);
+  a.equal(records[0].description, '');
+  const internRes = await feishu.fetchPortals(xmIntern, { collect: scope => feishu.fetchAll(scope, opts(fake([post(scope.websitePath === 'internship' ? '10' : '11')]))) });
+  const internRecords = normalizeJobs(internRes.jobs, xmIntern);
+  a.deepEqual(internRecords.map(r => [r.id, r.employment, r.url]), [
+    ['xiaomi_intern:10', 'internship', 'https://xiaomi.jobs.f.mioffice.cn/internship/position/10/detail'],
+    ['xiaomi_intern:11', 'internship', 'https://xiaomi.jobs.f.mioffice.cn/topintern/position/11/detail']
+  ]);
 });

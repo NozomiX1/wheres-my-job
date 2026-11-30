@@ -16,10 +16,12 @@ const SOURCES = {
   bytedance: 'bytedance-v1', bytedance_social: 'bytedance-classified-v1',
   minimax: 'feishu-portal-v1', minimax_social: 'feishu-portal-v1', sensetime: 'feishu-portal-v1', sensetime_social: 'feishu-portal-v1',
   lilith: 'feishu-portal-v1', lilith_social: 'feishu-portal-v1', papegames: 'feishu-portal-v1', papegames_social: 'feishu-portal-v1',
+  xiaomi: 'feishu-portal-v1', xiaomi_social: 'feishu-portal-v1', xiaomi_intern: 'feishu-portal-v1',
   nio: 'feishu-portal-v1', nio_social: 'feishu-portal-v1', xpeng: 'feishu-portal-v1', xpeng_social: 'feishu-portal-v1', lixiang_social: 'feishu-portal-v1', kunlun_social: 'feishu-portal-v1',
   modelbest: 'feishu-portal-v1', modelbest_social: 'feishu-portal-v1', zeroone_social: 'feishu-portal-v1', agibot: 'feishu-portal-v1', agibot_social: 'feishu-portal-v1',
   xd_social: 'feishu-portal-v1', xd: 'feishu-portal-v1', kuro: 'feishu-portal-v1', kuro_social: 'feishu-portal-v1'
 };
+const XIAOMI_TOPIC_KEY = '7595885661741271302';
 const requiresVerification = site => Object.hasOwn(SOURCES, site?.key) || site?.ats === 'feishu';
 const verifiedSource = site => Object.hasOwn(SOURCES, site?.key) && SOURCES[site.key] === site.adapter && Number.isSafeInteger(site.portalType);
 const isPortal = site => site?.adapter === 'feishu-portal-v1';
@@ -30,6 +32,8 @@ function portalNotice(site) {
   if (isClassified(site)) return CLASSIFIED_NOTICE;
   if (site.key === 'lilith') return '莉莉丝校园来源为官网校园及独立实习两门户联合范围，保留官网逐岗渠道/性质。';
   if (site.key === 'lilith_social') return '莉莉丝社招来源为官网career社会招聘及原index活水平台联合范围，同租户同posting ID只保留一条、优先社招入口；非公司全球全集。';
+  if (site.key === 'xiaomi') return '小米校招为官网校园、顶尖应届、新零售、未来星四个飞书门户联合范围，同一岗位ID只保留一条；非公司全球全集。';
+  if (site.key === 'xiaomi_intern') return '小米实习为官网实习生与顶尖实习生两个飞书门户联合范围，同一岗位ID只保留一条；非公司全球全集。';
   return '';
 }
 
@@ -57,12 +61,15 @@ const usable = post => post && typeof post === 'object' && (typeof post.id === '
 
 function normalizePost(post, site) {
   const id = String(post.id).trim(), duty = jdText(text(post.description)), requirements = jdText(text(post.requirement));
+  const topic = post.job_post_info?.job_post_object_value_map?.[XIAOMI_TOPIC_KEY];
+  const topicText = typeof topic === 'string' ? jdText(topic) : '';
+  const description = topicText ? '职位描述\n' + duty + '\n\n职位要求\n' + requirements + '\n\n职位信息\n课题名称及内容：\n' + topicText : '';
   const cities = Array.isArray(post.city_list) ? post.city_list : post.city_info ? [post.city_info] : [];
   const kind = named(post.recruit_type), parent = named(post.recruit_type?.parent);
-  return { id, title: text(post.title).trim(), city: [...new Set(cities.map(named).filter(Boolean))].join('/'), category: named(post.job_category) || named(post.job_function), duty, requirements, description: '',
+  return { id, title: text(post.title).trim(), city: [...new Set(cities.map(named).filter(Boolean))].join('/'), category: named(post.job_category) || named(post.job_function), duty, requirements, description,
     channels: ['校招', '校园招聘'].includes(parent) ? ['campus'] : ['社招', '社会招聘'].includes(parent) ? ['social'] : [],
     employment: ['实习', '实习生'].includes(kind) ? 'internship' : ['全职', 'full-time'].includes(kind) ? 'full-time' : null, talentPlan: null, publishedAt: post.publish_time ?? null, updatedAt: null, ...(typeof post.job_subject?.name?.zh_cn === 'string' && post.job_subject.name.zh_cn.trim() ? { batch: post.job_subject.name.zh_cn.trim() } : {}),
-    url: site.linkTemplate.replace('{id}', encodeURIComponent(id)), jdComplete: /[\p{L}\p{N}]/u.test(duty + requirements) };
+    url: site.linkTemplate.replace('{id}', encodeURIComponent(id)), jdComplete: /[\p{L}\p{N}]/u.test(duty + requirements + topicText) };
 }
 
 // 联合门户（莉莉丝）：同一岗位在多个门户路径下只保留先列出的那个，URL 按其门户路径生成。

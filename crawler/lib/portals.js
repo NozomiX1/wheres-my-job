@@ -29,7 +29,6 @@ const OTHERS = [
   custom('ctrip_portal', 'Ctrip portal identity/scope/mode', 900000, { noticePass: 2, adapter: 'ctrip-portal-v1' }),
   custom('mihoyo_portal', 'Mihoyo portal identity/scope/mode', 2400000, { noticePass: 2, adapter: 'mihoyo-portal-v1' }),
   custom('shlab_portal', 'SHLAB portal identity/scope/mode', 900000, { noticePass: 2, adapter: 'shlab-portal-v1' }),
-  custom('xiaomi_portal', 'Xiaomi portal identity/scope/mode', 2400000, { rawTitle: () => true, noticePass: 2, adapter: 'xiaomi-hr-v1' }),
   // 飞书与北森的模块在 lib/ 下，不在 custom/。
   entry(feishu, 'Feishu source', 1200000, { script: () => path.join(__dirname, 'feishu.js'), directJD: () => false, noticeMode: 'exact', noticePass: 2 }),
   entry(beisen, 'Beisen portal identity/scope/mode', 900000, { script: () => path.join(__dirname, 'beisen.js'), directJD: () => false, noticePass: 1, rank: 4, adapter: 'beisen-portal-v1', groupNotice: beisen.PORTAL_NOTICE })

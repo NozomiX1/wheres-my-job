@@ -1,12 +1,12 @@
 'use strict';
 const test = require('node:test'), a = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const x = require('../crawler/lib/custom/xiaomi_portal'), { runCrawl } = require('../crawler/crawl'), { publish, readPublished } = require('../crawler/publish');
-const site = x.SOCIAL_PROFILE;
+const { runCrawl } = require('../crawler/crawl'), { loadSites, publish, readPublished } = require('../crawler/publish');
+const site = loadSites().find(s => s.key === 'xiaomi_social');
 
 // 合成的官网记录（和 scope-extension 测试同款）；每天采一次，北京日期依次是 1 月 1、2、3 日。
-const post = id => ({ id, title: '岗位 ' + id, cityZhNames: ['上海'], levelOneDeptName: '部门', description: '职责 ' + id, requirement: '要求 ' + id, expectedJobLevel: null, publishTime: null, larkJobCode: 'J' + id, type: 1, url: 'https://xiaomi.jobs.f.mioffice.cn/index/position/' + (100 + id) + '/detail', jobId: String(200 + id), jobPostId: String(100 + id) });
-const raw = rows => ({ complete: false, total: rows.length, jobs: rows, issues: [], verification: { version: 4, policy: 'available', key: site.key, api: site.api, pages: 1, issues: [] } });
+const post = id => ({ rawPost: { id: String(id), title: '岗位 ' + id, city_list: [{ name: '上海' }], description: '职责 ' + id, requirement: '要求 ' + id, recruit_type: { name: '全职', parent: { name: '社招' } } } });
+const raw = rows => ({ total: rows.length, jobs: rows, issues: [], verification: { key: site.key, pages: 1, issues: [] } });
 
 test('first sighting and the 7-day added/removed history: a new source records nothing, later runs record the difference', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ande-history-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
