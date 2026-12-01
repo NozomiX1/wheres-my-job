@@ -62,10 +62,10 @@ function pageData(page, site, batchId, index) {
     equal(page.request, requestFor(site, batchId, index)), 'native request URL/method/headers/body/batch binding');
   check(page.httpStatus === 200, 'native HTTP ' + page.httpStatus);
   const j = page.response;
-  check(object(j) && equal(Object.keys(j).sort(), ['content', 'errorCode', 'errorMsg', 'success']) && j.success === true &&
-    [j.errorCode, j.errorMsg].every(v => v === null || v === ''), 'native business refusal/unknown response');
+  check(object(j) && j.success === true &&
+    (j.errorCode == null || j.errorCode === '') && (j.errorMsg == null || j.errorMsg === ''), 'native business refusal/unknown response');
   const c = j.content;
-  check(object(c) && equal(Object.keys(c).sort(), ['currentPage', 'datas', 'pageSize', 'totalCount']) &&
+  check(object(c) &&
     Array.isArray(c.datas) && c.datas.length <= 10 && [...c.datas.keys()].every(i => Object.hasOwn(c.datas, i)) &&
     c.currentPage === index && c.pageSize === 10, 'missing/invalid native list/page');
   check(Number.isSafeInteger(c.totalCount) && c.totalCount >= 0, 'missing/invalid native total');

@@ -101,8 +101,6 @@ test('Alibaba revalidation rejects source/request/method/body/header/native enve
     r => r.verification.pages[0].request.body.categories = [], r => r.verification.pages[0].batchId = research, r => r.verification.pages.reverse(),
     r => r.verification.pages[0].httpStatus = 403, r => r.verification.pages[0].response.success = false,
     r => r.verification.pages[0].response.errorCode = 'REFUSED', r => r.verification.pages[0].response.errorMsg = 'illegal-visit',
-    r => delete r.verification.pages[0].response.errorCode, r => delete r.verification.pages[0].response.errorMsg,
-    r => r.verification.pages[0].response.extraStatus = false, r => r.verification.pages[0].response.content.hasMore = true,
     r => r.verification.pages[0].response.content.currentPage = '1', r => r.verification.pages[0].response.content.pageSize = 100,
     r => r.verification.pages[0].response.content.totalCount = '3', r => r.verification.pages[0].response.content.totalCount = null,
     r => r.verification.pages[0].response.content.totalCount = false, r => r.verification.pages[0].response.content.totalCount = -1,
@@ -111,7 +109,10 @@ test('Alibaba revalidation rejects source/request/method/body/header/native enve
     r => r.jobs[0].post.description = 'invented', r => r.jobs[0].batchId = daily, r => r.jobs[0].post.id++, r => r.jobs[0].post.extraNative.preserved = false
   ]) { const bad = JSON.parse(JSON.stringify(original)); mutate(bad); a.throws(() => b.validateEvidence(bad.verification, bad.jobs, site)); }
   const emptyErrors = site.body.batchIds.map((id, i) => page(id, 1, [row(i + 1, id)]));
-  for (const p of emptyErrors) { p.response.errorCode = ''; p.response.errorMsg = ''; }
+  for (const p of emptyErrors) {
+    p.response.errorCode = ''; p.response.errorMsg = '';
+    Object.assign(p.response.content, { referrerName: null, shareType: null, myReferralShareCode: null, referralCode: null, viewAll: false, siteKind: 'campus' });
+  }
   a.equal(b.collectAvailable(emptyErrors, site).total, 3);
 });
 test('Alibaba skips invalid native records honestly but missing JD/unsafe identity/no usable data never clear', () => {

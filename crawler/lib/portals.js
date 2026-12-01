@@ -21,8 +21,7 @@ const BY_ADAPTER = ['huawei', 'xiaohongshu', 'baidu', 'alibaba', 'baichuan', 'bi
 
 const OTHERS = [
   custom('ali_social_common', 'Ali social portal identity/scope/mode', 900000, {
-    qualifies: site => ali.verifiedSource(site) || ali.availableSource(site), rawTitle: site => ali.availableSource(site), directJD: site => ali.availableSource(site),
-    noticePass: 1, rank: 1, adapter: 'ali-social-portal-v1', groupNotice: ali.PORTAL_NOTICE }),
+    directJD: () => false, noticePass: 1, rank: 1, adapter: 'ali-social-portal-v1', groupNotice: ali.PORTAL_NOTICE }),
   // meituan 的 requiresVerification 也覆盖校园站点，所以 meituanCampus 必须排在 meituan 之前。
   custom('meituan_campus_portal', 'Meituan campus identity/scope/mode', 900000, { noticePass: 1, rank: 3, noticeMode: 'exact' }),
   custom('meituan_portal', 'Meituan portal identity/scope/mode', 2400000, { passOptions: true, noticePass: 1, rank: 2, adapter: 'meituan-portal-v1' }),

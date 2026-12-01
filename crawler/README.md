@@ -60,8 +60,8 @@ node crawler/publish.js --accept-shrink=kuaishou   # 确认大幅下架后放行
 
 自研门户统一登记在 `lib/portals.js`（`crawl.js`／`publish.js` 只遍历登记表），模块导出 `requiresVerification／verifiedSource／portalNotice／validateJobs／validateEvidence／normalizeRecord`。新增门户只在登记表加一项，模板见 `lib/custom/_template.js`（默认报未实现，不返回伪造空结果）。
 
-- **单轮采集**（共用 `lib/paginate.js`：任何一页出错或触顶就整次失败；坏记录、total 不符只记入 `issues`，详情尽力获取，403／412／429 立即停详情只用列表文字）：携程、米哈游、上海AI实验室、七个阿里社招门户、飞书（字节、小米与各 SaaS 门户，需要 Chrome，`CHROME_PATH` 可指定）、北森（讯飞／vivo 校招）、美团（社招／校园）。
-- **旧门户**（保留原来较严的证据合同，哪个出问题再放宽）：OPPO、腾讯、快手、百川、网易、雷火、百度、蚂蚁、B站、TME、京东、vivo 社招、华为、小红书、阿里巴巴校园；阿里云社招另有独立资格。它们中途失败时仍带 `stopped` 证据返回部分结果，由 `crawl.js` 用 `portals.listStopped` 判断：列表阶段出错或触顶就整次不上架，详情阶段出错只记录。
+- **单轮采集**（共用 `lib/paginate.js`：任何一页出错或触顶就整次失败；坏记录、total 不符只记入 `issues`，详情尽力获取，403／412／429 立即停详情只用列表文字）：携程、米哈游、上海AI实验室、阿里统一社招（`talent.alibaba.com` 各业务单位）、飞书（字节、小米与各 SaaS 门户，需要 Chrome，`CHROME_PATH` 可指定）、北森（讯飞／vivo 校招）、美团（社招／校园）。
+- **旧门户**（保留原来较严的证据合同，哪个出问题再放宽）：OPPO、腾讯、快手、百川、网易、雷火、百度、蚂蚁、B站、TME、京东、vivo 社招、华为、小红书、阿里巴巴校园。它们中途失败时仍带 `stopped` 证据返回部分结果，由 `crawl.js` 用 `portals.listStopped` 判断：列表阶段出错或触顶就整次不上架，详情阶段出错只记录。
 - Moka 来源（阶跃、Kimi、智谱、DeepSeek、鹰角等）走各自共享协议模块，细节见对应适配器与测试。
 
 ## 发布数据契约

@@ -21,7 +21,7 @@ test('third-batch sources independently qualify available snapshots; exact scope
     if (site.dailyApi) assert(coverageFor(site).includes('"dailyApi":'), 'independent daily API belongs in scope identity');
   }
   const cloud = sites.find(s => s.key === 'aliyun_social');
-  assert.equal(require('../crawler/lib/custom/ali_social_common').availableSource(cloud), true);
+  assert.equal(require('../crawler/lib/custom/ali_social_common').verifiedSource(cloud), true);
   assert.equal(path.basename(adapterCommand(cloud, '/tmp/unused-third-batch-raw.json').script), 'ali_social_common.js');
   assert.equal(sites.find(s => s.key === 'netease_huyu').company, '网易互娱');
 });
