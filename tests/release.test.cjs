@@ -56,3 +56,47 @@ test('pull.sh: installs new data, is a no-op when unchanged, rotates old data, a
   fs.rmSync(path.join(release, 'data-meta.json')); r = await pull(); a.equal(r.code, 0); a.match(r.out, /跳过/);
   a.deepEqual(fs.readdirSync(root).filter(n => n.startsWith('.pull.')), [], 'no temp dirs left behind');
 });
+
+test('pull.sh: falls back to GitHub REST API when direct release download fails (e.g. HTTP 618)', async t => {
+  const release = tmp(t), root = tmp(t); pack(release, fixture);
+  let apiTagHits = 0, apiAssetHits = 0;
+  // 直连服务器始终返回 503（模拟 GitHub 边缘 618/jwt:expired 失败）
+  const badDirect = http.createServer((_req, res) => { res.writeHead(503); res.end('jwt:expired'); });
+  await new Promise(r => badDirect.listen(0, '127.0.0.1', r)); t.after(() => badDirect.close());
+  // 假 GitHub REST API：先返回 release JSON（含 assets[].url），再对带 Accept: application/octet-stream 的资产请求返回字节
+  let apiOrigin;
+  const mockApi = http.createServer((req, res) => {
+    if (req.url === '/releases/tags/data') {
+      apiTagHits++;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({
+        assets: ['data-meta.json', 'data.tar.gz'].map(name => ({ name, url: apiOrigin + '/assets/' + name }))
+      }));
+    }
+    if (req.url.startsWith('/assets/') && req.headers.accept === 'application/octet-stream') {
+      apiAssetHits++;
+      const f = path.join(release, path.basename(req.url));
+      if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+      return res.end(fs.readFileSync(f));
+    }
+    res.writeHead(400); res.end();
+  });
+  await new Promise(r => mockApi.listen(0, '127.0.0.1', r)); t.after(() => mockApi.close());
+  apiOrigin = 'http://127.0.0.1:' + mockApi.address().port;
+
+  const env = {
+    ANDE_ROOT: root,
+    ANDE_BASE_URL: 'http://127.0.0.1:' + badDirect.address().port,
+    ANDE_API_URL: apiOrigin + '/releases/tags/data',
+    ANDE_RESTART_CMD: 'touch "$ANDE_ROOT/restarted"',
+    TMPDIR: tmp(t)
+  };
+  const r = await run('sh', [path.join(repo, 'deploy', 'pull.sh')], env);
+  a.equal(r.code, 0, r.out);
+  a.match(r.out, /已上线新数据/);
+  a.equal(apiTagHits, 1, 'release metadata fetched once per run and reused for both files');
+  a.equal(apiAssetHits, 2, 'both meta and tarball fetched via API asset endpoint');
+  a.ok(fs.existsSync(path.join(root, 'data', 'catalog.js')));
+  a.ok(fs.existsSync(path.join(root, 'restarted')));
+});

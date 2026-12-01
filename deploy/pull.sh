@@ -7,6 +7,8 @@ ROOT=${ANDE_ROOT:-$HERE/..}
 REPO=${ANDE_DATA_REPO:-NozomiX1/wheres-my-job}
 TAG=${ANDE_DATA_TAG:-data}
 BASE=${ANDE_BASE_URL:-https://github.com/$REPO/releases/download/$TAG}
+API=${ANDE_API_URL:-}
+[ -z "$API" ] && [ -z "$ANDE_BASE_URL" ] && API="https://api.github.com/repos/$REPO/releases/tags/$TAG"
 cd "$ROOT" || exit 1
 
 # 同一时刻只跑一个（不依赖 flock，macOS 也能跑）；锁目录超过 1 小时视为遗留。
@@ -16,14 +18,29 @@ mkdir "$LOCK" 2>/dev/null || { echo "另一次拉取正在进行，跳过"; exit
 WORK=$(mktemp -d "$ROOT/.pull.XXXXXX") # 与 data/ 同一文件系统，替换时是改名而不是复制
 trap 'rm -rf "$WORK"; rmdir "$LOCK" 2>/dev/null' EXIT
 
-curl -fsSL --max-time 30 -o "$WORK/meta.json" "$BASE/data-meta.json" || { echo "取不到 data-meta.json（还没发布，或网络问题），跳过"; exit 0; }
+fetch_asset() {
+  # $1=文件名 $2=输出路径 $3=超时秒数
+  # 先直连下载（不耗 API 额度）；遇 GitHub 边缘节点 618（jwt:expired）等失败时，改走 REST API 现签链接。
+  curl -fsSL --max-time "$3" -o "$2" "$BASE/$1" 2>"$WORK/curl.err" && return 0
+  if [ -n "$API" ]; then
+    [ -f "$WORK/release.json" ] || curl -fsSL --max-time 30 -H "Accept: application/vnd.github+json" -H "User-Agent: ande-pull" -o "$WORK/release.json" "$API" 2>>"$WORK/curl.err" || { cat "$WORK/curl.err" >&2; return 1; }
+    ASSET_URL=$(node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); const a=(r.assets||[]).find(x=>x.name===process.argv[2]); console.log(a?a.url:'');" "$WORK/release.json" "$1" 2>>"$WORK/curl.err")
+    if [ -n "$ASSET_URL" ] && curl -fsSL --max-time "$3" -H "Accept: application/octet-stream" -H "User-Agent: ande-pull" -o "$2" "$ASSET_URL" 2>>"$WORK/curl.err"; then
+      return 0
+    fi
+  fi
+  cat "$WORK/curl.err" >&2
+  return 1
+}
+
+fetch_asset data-meta.json "$WORK/meta.json" 30 || { echo "取不到 data-meta.json（还没发布，或网络问题），跳过"; exit 0; }
 field() { node -e "console.log(JSON.parse(require('fs').readFileSync('$WORK/meta.json','utf8'))['$1'] ?? '')"; }
 SHA=$(field sha256); JOBS=$(field jobs)
 [ -n "$SHA" ] || { echo "meta 里没有 sha256，放弃"; exit 1; }
 [ "$SHA" = "$(cat .release-sha 2>/dev/null)" ] && exit 0 # 没有新数据
 
 echo "发现新数据：$JOBS 个岗位（sha256 ${SHA%"${SHA#????????}"}…），下载中"
-curl -fsSL --max-time 900 -o "$WORK/data.tar.gz" "$BASE/data.tar.gz" || { echo "下载失败，稍后重试"; exit 1; }
+fetch_asset data.tar.gz "$WORK/data.tar.gz" 900 || { echo "下载失败，稍后重试"; exit 1; }
 GOT=$(node -e "console.log(require('crypto').createHash('sha256').update(require('fs').readFileSync('$WORK/data.tar.gz')).digest('hex'))")
 [ "$GOT" = "$SHA" ] || { echo "sha256 不符（下载不完整或被改动），放弃"; exit 1; }
 mkdir "$WORK/x" && tar -xzf "$WORK/data.tar.gz" -C "$WORK/x" || { echo "解压失败"; exit 1; }
