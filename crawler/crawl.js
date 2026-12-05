@@ -32,9 +32,11 @@ function parseOptional(buffer) {
   try { return buffer === null ? null : JSON.parse(buffer.toString('utf8')); } catch { return null; }
 }
 
-// 采集成功 = 适配器取到了至少一个岗位，且 total 与岗位数一致；失败或零岗位一律不改已发布数据。
+// 采集成功 = 适配器取到了至少一个岗位且 total 一致；或标准接口明确返回完整有效 0 岗（complete: true, total: 0），
+// 交由 publisher 的“少于一半须隔 6 小时连采两次确认”防护把关，避免季节性入口清空后永久报错。
 function validateEnvelope(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.jobs) || !raw.jobs.length || raw.total !== raw.jobs.length) {
+  const validEmpty = raw && typeof raw === 'object' && !Array.isArray(raw) && raw.complete === true && raw.total === 0 && Array.isArray(raw.jobs) && raw.jobs.length === 0;
+  if (!validEmpty && (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.jobs) || !raw.jobs.length || raw.total !== raw.jobs.length)) {
     const error = new Error('Adapter returned no usable jobs or a mismatched total; zero cannot clear existing data');
     error.unverified = true;
     throw error;

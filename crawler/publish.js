@@ -440,7 +440,9 @@ function publish({ outDir = OUT_DIR, dataFile = DATA_FILE, sites = loadSites(), 
         const kept = [...old.values()].filter(o => o.id.startsWith(job.id + '-'));
         return kept.length ? kept : [job];
       });
-      // 防护：新结果少于旧数据一半，多半是被截断，先拒绝并记在来源说明里；隔 6 小时以上的下一次采集仍然如此，说明是官网真的下架，自动放行（也可显式 acceptShrink）。
+      // 防护：从未成功发布过的新来源不能以 0 岗直接上架；已有数据的来源若新结果少于旧数据一半（含归零），
+      // 先拒绝并记在来源说明里，隔 6 小时以上的下一次采集仍然如此才视为官网真实下架/清空并放行（也可显式 acceptShrink）。
+      if (!jobs.length && !previous?.lastSuccess && !acceptShrink.includes(site.key)) throw new Error('Source has never published jobs; zero result refused');
       const shrunk = old.size > 0 && jobs.length < old.size / 2;
       const persistent = SHRINK_REFUSED.test(previous?.message || '') && Date.parse(snapshot.completedAt) - Date.parse(previous.lastAttempt) >= SHRINK_CONFIRM_MS;
       if (shrunk && !persistent && !acceptShrink.includes(site.key)) throw Object.assign(new Error('New result has ' + jobs.length + ' jobs, fewer than half of the ' + old.size + ' published; keeping published data'), { shrink: true });

@@ -113,7 +113,7 @@ test('failure, no write, malformed/unknown/incomplete results and illegal jobs r
     { label: 'array is NOT verified', value: [rawJob('bad')], status: 'unverified' },
     { label: 'legacy all is NOT verified', value: { all: [rawJob('bad')], total: 1 }, status: 'unverified' },
     { label: 'unknown list shape', value: { list: [rawJob('bad')] }, status: 'unverified' },
-    { label: 'empty jobs', value: envelope([]), status: 'unverified' },
+    { label: 'incomplete empty jobs', value: { complete: false, total: 0, jobs: [] }, status: 'unverified' },
     { label: 'count mismatch', value: { ...envelope([rawJob('bad')]), total: 2 }, status: 'unverified' },
     ...[
       { title: 'no id' }, { id: 'bad' }, { id: 'bad', title: ' ' },
@@ -154,20 +154,59 @@ test('first failure deletes newly-created raw and never invents a snapshot or su
   assert.equal(fs.existsSync(snapshotFile(f)), false);
 });
 
-test('a zero-job result never replaces a source; the published baseline stays intact', t => {
+test('malformed empty never replaces a source; valid standard-ATS empty uses the 6h two-round shrink confirmation', t => {
   const f = fixture(t);
-  assert.equal(crawl(A, f, [rawJob('old')]).code, 0);
+  assert.equal(crawl(A, f, [rawJob('old')], T2).code, 0);
+  assert.equal(publish({ ...f, keys: ['a'] }).code, 0);
   const oldSnapshot = fileBytes(snapshotFile(f));
-  const unverified = runCrawl(A, { outDir: f.outDir, now: () => T3, runner: (_command, args) => { fs.writeFileSync(args.at(-1), '[]'); return { status: 0 }; } });
-  assert.equal(unverified.status, 'unverified');
-  assert.deepEqual(fileBytes(snapshotFile(f)), oldSnapshot);
+  // 畸形空数组或不带 complete:true 的零岗位，仍在 crawl 阶段拦截
+  for (const bad of ['[]', JSON.stringify({ total: 0, jobs: [] }), JSON.stringify({ complete: false, total: 0, jobs: [] })]) {
+    const unverified = runCrawl(A, { outDir: f.outDir, now: () => T3, runner: (_command, args) => { fs.writeFileSync(args.at(-1), bad); return { status: 0 }; } });
+    assert.equal(unverified.status, 'unverified');
+    assert.deepEqual(fileBytes(snapshotFile(f)), oldSnapshot);
+  }
   const before = fileBytes(f.dataFile);
-  assert.equal(publish(f).written, false);
+  assert.equal(publish({ ...f, keys: ['a'] }).written, false);
   assert.deepEqual(fileBytes(f.dataFile), before);
-  assert.equal(crawl(A, f, [], T3).code, 1);
-  assert.deepEqual(fileBytes(snapshotFile(f)), oldSnapshot);
-  assert.equal(publish({ ...f, keys: ['a'] }).written, false); // 最近一次尝试失败，不发布旧快照
-  assert.deepEqual(fileBytes(f.dataFile), before);
+
+  // 标准 ATS 明确返回 complete:true, total:0：首次仍由缩水防护拦住保旧，并记录拒绝时间
+  const T4 = '2026-04-02T01:00:00.000Z', T5 = '2026-04-02T05:00:00.000Z', T6 = '2026-04-02T12:00:00.000Z', T7 = '2026-04-03T01:00:00.000Z', T8 = '2026-04-04T01:00:00.000Z';
+  assert.equal(crawl(A, f, [], T4).code, 0);
+  const firstRefuse = publish({ ...f, keys: ['a'] });
+  assert.equal(firstRefuse.code, 1);
+  assert.match(firstRefuse.errors.join(';'), /fewer than half/);
+  assert.equal(readPublished(f.dataFile).jobs.filter(j => j.sourceKey === 'a').length, 1);
+
+  // 间隔不足 6 小时再次返回 0 岗：依然拒绝
+  assert.equal(crawl(A, f, [], T5).code, 0);
+  const tooSoon = publish({ ...f, keys: ['a'] });
+  assert.equal(tooSoon.code, 1);
+  assert.match(tooSoon.errors.join(';'), /fewer than half/);
+  assert.equal(readPublished(f.dataFile).jobs.filter(j => j.sourceKey === 'a').length, 1);
+
+  // 间隔 >= 6 小时依然返回 0 岗：确认官网本季清空，放行归零并标 ready
+  assert.equal(crawl(A, f, [], T6).code, 0);
+  const confirmed = publish({ ...f, keys: ['a'] });
+  assert.equal(confirmed.code, 0);
+  assert.equal(readPublished(f.dataFile).jobs.filter(j => j.sourceKey === 'a').length, 0);
+  assert.equal(readPublished(f.dataFile).sources.find(s => s.key === 'a').status, 'ready');
+  assert.match(readPublished(f.dataFile).sources.find(s => s.key === 'a').message, /从 1 降到 0/);
+
+  // 已确认清空后，后续继续 0 岗保持 ready 并刷新 lastSuccess；新招季放岗后立即恢复
+  assert.equal(crawl(A, f, [], T7).code, 0);
+  assert.equal(publish({ ...f, keys: ['a'] }).code, 0);
+  assert.equal(readPublished(f.dataFile).sources.find(s => s.key === 'a').lastSuccess, T7);
+  assert.equal(crawl(A, f, [rawJob('reopened')], T8).code, 0);
+  assert.equal(publish({ ...f, keys: ['a'] }).code, 0);
+  assert.deepEqual(readPublished(f.dataFile).jobs.filter(j => j.sourceKey === 'a').map(j => j.id), ['a:reopened']);
+
+  // 从未成功发布过的新来源（无 lastSuccess）首次返回 0 岗：拒绝直接以 0 岗上架
+  const fresh = fixture(t, false);
+  assert.equal(crawl(A, fresh, [], T2).code, 0);
+  const firstZero = publish({ ...fresh, keys: ['a'] });
+  assert.equal(firstZero.code, 1);
+  assert.equal(firstZero.written, false);
+  assert.match(firstZero.errors.join(';'), /never published/);
 });
 
 test('missing out/no verified updates never touches any published file, including mtime', t => {
@@ -622,7 +661,7 @@ test('retry passes: only failed non-refusal sources are re-crawled, after the co
 test('refused sources: publish marks the stored message so the afternoon retry can skip them; update.js passes refusedKeys', async t => {
   const f = fixture(t);
   assert.equal(crawl(A, f, [rawJob('old')]).code, 0);
-  assert.equal(crawl(B, f, [], T3).code, 1); // B 采集失败
+  assert.equal(runCrawl(B, { outDir: f.outDir, now: () => T3, runner: () => ({ status: 1 }) }).code, 1); // B 采集失败
   assert.equal(publish({ ...f, keys: ['a', 'b'], failedKeys: ['b'], refusedKeys: ['b'] }).code, 1);
   const message = readPublished(f.dataFile).sources.find(s => s.key === 'b').message;
   assert.ok(message.startsWith(REFUSED_MARK), message);
